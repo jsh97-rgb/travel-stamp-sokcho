@@ -1,0 +1,17 @@
+{
+  "name": "P형 속초 여행 · 도장 앨범",
+  "short_name": "속초 도장",
+  "description": "기분만 고르면 속초 코스를 뽑아 주고, 도착 도장을 모아 여행 앨범으로 남겨요.",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#0c8599",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
