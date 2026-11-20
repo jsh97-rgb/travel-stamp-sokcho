@@ -122,7 +122,8 @@ refresh_transit <- function(course, start, route_fn = transit_route, cfg = CFG) 
     idx <- which(course$day == d)
     pos <- if (d == first_day) start else { prev <- max(which(course$day < d)); c(course$lat[prev], course$lon[prev]) }
     for (i in idx) {
-      if (is.na(course$real_min[i])) {
+      is_bus <- is.null(course$leg_mode) || course$leg_mode[i] == "bus"     # 걷거나 택시로 가는 구간은 조회 안 함
+      if (is.na(course$real_min[i]) && is_bus) {
         r <- route_fn(pos[1], pos[2], course$lat[i], course$lon[i])
         if (isTRUE(r$ok) && !is.na(r$min)) {
           course$real_min[i] <- r$min

@@ -35,6 +35,14 @@ write_csv_bom <- function(df, file) {
   writeBin(c(as.raw(c(0xEF, 0xBB, 0xBF)), charToRaw(enc2utf8(txt))), file)
 }
 
+# 분 -> "7분쯤" (10분 넘으면 5분 단위로 느슨하게)
+fmt_min <- function(m) {
+  m <- max(1, round(m))
+  if (m >= 10) m <- round(m / 5) * 5
+  if (m >= 60) return(paste0(fmt_duration(m / 60), "쯤"))
+  sprintf("%d분쯤", as.integer(m))
+}
+
 # 원 단위 금액 -> "12,000원"
 fmt_won <- function(x) paste0(format(round(x), big.mark = ",", scientific = FALSE, trim = TRUE), "원")
 

@@ -132,8 +132,40 @@
     });
   }
 
+  // 출발지 고르기: 지도를 누르거나 핀을 끌면 서버(input[msg.input])로 좌표를 보냄
+  var picks = {};   // id -> {el, map, marker, pos, input}
+  function pickBuild(p) {
+    if (p.map || !visible(p.el) || !sdkReady()) return;
+    p.el.innerHTML = '';
+    p.map = new kakao.maps.Map(p.el, { center: p.pos, level: 6 });
+    p.marker = new kakao.maps.Marker({ position: p.pos, map: p.map, draggable: true });
+    function send(ll) {
+      Shiny.setInputValue(p.input, { lat: ll.getLat(), lon: ll.getLng(), t: Date.now() }, { priority: 'event' });
+    }
+    kakao.maps.event.addListener(p.map, 'click', function (e) { p.marker.setPosition(e.latLng); p.pos = e.latLng; send(e.latLng); });
+    kakao.maps.event.addListener(p.marker, 'dragend', function () { p.pos = p.marker.getPosition(); send(p.pos); });
+  }
+  function pick(msg) {
+    whenReady(function () {
+      var el = document.getElementById('k_' + msg.id);
+      if (!el) return;
+      var p = picks[msg.id];
+      if (!p) {
+        p = picks[msg.id] = { el: el, map: null, marker: null, pos: null, input: msg.input };
+        if (window.ResizeObserver) new ResizeObserver(function () {
+          if (!p.map) pickBuild(p);
+          else if (visible(p.el)) { p.map.relayout(); p.map.setCenter(p.pos); }
+        }).observe(el);
+      }
+      p.pos = new kakao.maps.LatLng(msg.lat, msg.lon);
+      if (p.map) { p.marker.setPosition(p.pos); p.map.relayout(); p.map.setCenter(p.pos); }
+      else pickBuild(p);
+    });
+  }
+
   function register() {
     if (window.Shiny && Shiny.addCustomMessageHandler) {
+      Shiny.addCustomMessageHandler('kakao_pick', pick);
       Shiny.addCustomMessageHandler('kakao_route', handle);
     } else {
       setTimeout(register, 20);

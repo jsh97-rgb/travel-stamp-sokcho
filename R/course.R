@@ -2,10 +2,20 @@
 # 모든 가정값은 CFG 한 곳에서 관리합니다. (발표 때 "가정값"으로 그대로 설명 가능)
 
 CFG <- list(
-  speed_kmh      = 18,    # 도시 내 대중교통 평균 속도 (대기·환승 포함 가정)
+  speed_kmh      = 20,    # 시내버스가 달리는 평균 속도 (정류장 대기는 따로)
+  bus_wait_min   = 6,     # 버스를 기다리는 시간 가정(분)
   detour         = 1.3,   # 직선거리 -> 실제 이동거리 보정 계수
   buffer_h       = 0.5,   # 장소 사이 여유 시간 (P형을 위한 버퍼)
-  transit_fee    = 1500,  # 이동 1회당 교통비 가정(원)
+  transit_fee    = 1530,  # 시내버스 1회 요금(원). 속초 카드 요금 (2023년 기준, 바뀌었을 수 있음)
+  walk_kmh       = 4.5,   # 걷는 속도
+  walk_max_km    = 1.0,   # 이동거리(직선×detour)가 이 안이면 어느 방식이든 걸어가는 것으로 봄
+  save_walk_km   = 2.0,   # '최대한 아끼기'에서는 이 안이면 걸어감
+  taxi_base      = 4600,  # 속초 택시 기본요금(원, 2km까지) — 2024년 8월 인상 기준, 이후 바뀌었을 수 있음
+  taxi_base_km   = 2,
+  taxi_unit_m    = 131,   # 기본거리 뒤로 131m마다
+  taxi_unit_won  = 100,   # 100원씩 (시간요금·할증은 뺌)
+  taxi_kmh       = 25,    # 시내 택시 평균 속도 가정
+  taxi_wait_min  = 3,     # 택시 잡는 시간 가정(분)
   start_clock    = 10,    # 하루 시작 시각 (10시)
   stamp_radius_m = 150    # 이 거리 안에 들어오면 도장 발급
 )
@@ -31,7 +41,7 @@ load_places <- function(path = "data/places.csv") {
 # 하루치 코스: 가성비 점수가 높은 곳을 하나씩 이어 붙이는 탐욕(greedy) 방식
 # 점수 = (원하는 정도)^2 / (비용 + 교통비 + 이동거리 패널티)
 build_day <- function(pool, start, budget_left, max_hours,
-                      must_ids = character(), cfg = CFG, jitter = 0) {
+                      must_ids = character(), cfg = CFG, jitter = 0, move = "mix") {
   chosen <- pool[0, ]
   remaining <- pool
   pos <- start
@@ -40,7 +50,7 @@ build_day <- function(pool, start, budget_left, max_hours,
   repeat {
     if (nrow(remaining) == 0) break
     d_km <- haversine_m(pos[1], pos[2], remaining$lat, remaining$lon) / 1000 * cfg$detour
-    travel_h <- d_km / cfg$speed_kmh
+    travel_h <- leg_min_vec(d_km, leg_mode_vec(d_km, move, cfg), cfg) / 60      # 스케줄 계산과 같은 방식
     want <- ifelse(remaining$id %in% must_ids, 5, 3)
     value <- want^2 / (remaining$cost + cfg$transit_fee + 3000 + d_km * 1000)
     if (jitter > 0) value <- value * runif(length(value), 1 - jitter, 1 + jitter)   # 다시 뽑으면 달라지게
@@ -57,6 +67,40 @@ build_day <- function(pool, start, budget_left, max_hours,
   chosen
 }
 
+# 택시 요금 어림 (거리요금만, 시간요금·심야할증 제외)
+taxi_fare <- function(km, cfg = CFG) {
+  extra <- pmax(0, km * 1000 - cfg$taxi_base_km * 1000)
+  ceiling((cfg$taxi_base + floor(extra / cfg$taxi_unit_m) * cfg$taxi_unit_won) / 100) * 100
+}
+
+# 한 구간(도로거리 km)을 걷기/버스/택시로 갔을 때의 시간(분)·요금, 그리고 고른 방식
+#   move: "mix"(걷기·버스, 기본) / "taxi"(멀면 택시) / "save"(2km까지 걷기, 그 뒤는 버스)
+leg_mode_vec <- function(km, move = "mix", cfg = CFG) {
+  alt <- if (identical(move, "taxi")) "taxi" else "bus"
+  ifelse(km <= cfg$walk_max_km, "walk",
+         if (identical(move, "save")) ifelse(km <= cfg$save_walk_km, "walk", "bus") else alt)
+}
+# 방식별 걸리는 시간(분)
+leg_min_vec <- function(km, mode, cfg = CFG) {
+  ifelse(mode == "walk", km / cfg$walk_kmh * 60,
+         ifelse(mode == "taxi", km / cfg$taxi_kmh * 60 + cfg$taxi_wait_min,
+                km / cfg$speed_kmh * 60 + cfg$bus_wait_min))
+}
+leg_plan <- function(km, move = "mix", cfg = CFG) {
+  opts <- list(
+    walk = list(min = leg_min_vec(km, "walk", cfg), fare = 0),
+    bus  = list(min = leg_min_vec(km, "bus", cfg),  fare = cfg$transit_fee),
+    taxi = list(min = leg_min_vec(km, "taxi", cfg), fare = taxi_fare(km, cfg)))
+  list(mode = leg_mode_vec(km, move, cfg), opts = opts)
+}
+
+# '다른 방법이라면' 한 줄 (걷는 구간은 없음)
+leg_alt_text <- function(mode, opts) {
+  if (mode == "bus")  sprintf("택시라면 %s · %s", fmt_min(opts$taxi$min), fmt_about(opts$taxi$fare))
+  else if (mode == "taxi") sprintf("버스라면 %s · %s", fmt_min(opts$bus$min), fmt_won(opts$bus$fare))
+  else ""
+}
+
 # 순서가 정해진 코스에 이동시간·도착시각을 계산해서 붙임
 schedule_course <- function(course, start, cfg = CFG) {
   n <- nrow(course)
@@ -65,7 +109,10 @@ schedule_course <- function(course, start, cfg = CFG) {
   course$travel_h <- NA_real_
   course$arrive <- NA_real_
   course$leave <- NA_real_
-  course$fare <- cfg$transit_fee
+  course$fare <- 0
+  course$leg_mode <- "walk"
+  course$leg_alt <- ""
+  move <- if (!is.null(course$move) && !is.na(course$move[1])) course$move[1] else "mix"
   has_real <- !is.null(course$real_min)
   first_day <- min(course$day)
   for (d in unique(course$day)) {
@@ -79,8 +126,13 @@ schedule_course <- function(course, start, cfg = CFG) {
     clock <- cfg$start_clock
     for (i in idx) {
       km <- haversine_m(pos[1], pos[2], course$lat[i], course$lon[i]) / 1000 * cfg$detour
-      th <- km / cfg$speed_kmh
-      if (has_real && !is.na(course$real_min[i])) {       # 대중교통 조회 결과가 있으면 그 값을 씀
+      lp <- leg_plan(km, move, cfg)
+      o <- lp$opts[[lp$mode]]
+      th <- o$min / 60
+      course$fare[i] <- o$fare
+      course$leg_mode[i] <- lp$mode
+      course$leg_alt[i] <- leg_alt_text(lp$mode, lp$opts)
+      if (lp$mode == "bus" && has_real && !is.na(course$real_min[i])) {   # 버스 조회 결과가 있으면 그 값을 씀
         th <- course$real_min[i] / 60
         if (!is.na(course$real_fare[i])) course$fare[i] <- course$real_fare[i]
       }
@@ -136,7 +188,7 @@ order_day <- function(day, pos, end = NULL) {
 # 전체 여행 코스 (일 수 제한 없음, 예산은 Inf면 제한 없음)
 build_trip <- function(places, selected_ids, must_ids, start, budget,
                        n_days = 1, max_hours = 8, lodging = 0,
-                       rain = FALSE, cfg = CFG, jitter = 0, stay = NULL) {
+                       rain = FALSE, cfg = CFG, jitter = 0, stay = NULL, move = "mix") {
   # stay: 숙소 1행(id, name, type, lat, lon, price, note). 주면 마지막 날을 뺀 매일 끝에 숙소가 들어가고
   #       다음 날은 숙소에서 출발합니다. 숙박비는 숙소 가격을 씁니다(lodging 값은 무시).
   has_stay <- !is.null(stay) && nrow(stay) == 1
@@ -155,7 +207,7 @@ build_trip <- function(places, selected_ids, must_ids, start, budget,
       used_ids <- unlist(lapply(rows, function(r) r$id))
       day_pool <- pool[!pool$id %in% used_ids, , drop = FALSE]
       if (nrow(day_pool) == 0) break
-      day <- build_day(day_pool, pos, share, max_hours, must_ids, cfg, jitter)
+      day <- build_day(day_pool, pos, share, max_hours, must_ids, cfg, jitter, move)
       if (nrow(day) == 0) break
       day <- order_day(day, pos, if (d < nd) stay_pos)   # 이동이 짧은 순서로 (숙소로 돌아가는 길 포함)
       day$kind <- "place"
@@ -179,6 +231,7 @@ build_trip <- function(places, selected_ids, must_ids, start, budget,
   course <- do.call(rbind, rows)
   rownames(course) <- NULL
   course$changed <- FALSE
+  course$move <- move             # 이동 방식 선호 (mix / taxi / save)
   course$orig_id <- course$id
   course$orig_name <- course$name
   course$real_min <- NA_real_      # 대중교통 조회 결과(분·원·경로 설명). 조회 전에는 추정값을 씀
@@ -189,15 +242,17 @@ build_trip <- function(places, selected_ids, must_ids, start, budget,
 }
 
 # 요약 수치 (비용은 모두 원 단위)
-course_summary <- function(course, budget, lodging = 0, n_days = 1, cfg = CFG) {
+#   extra: 가는 길 왕복 교통비처럼 코스 밖에서 드는 돈
+course_summary <- function(course, budget, lodging = 0, n_days = 1, cfg = CFG, extra = 0) {
   fare <- if (!is.null(course$fare)) sum(course$fare) else cfg$transit_fee * nrow(course)
   stay <- lodging * max(0, n_days - 1)
-  spent <- sum(course$cost) + fare + stay
+  spent <- sum(course$cost) + fare + stay + extra
   list(
     spent    = spent,
     remain   = budget - spent,
     fare     = fare,
     stay     = stay,
+    extra    = extra,
     active_h = sum(course$travel_h + course$hours),
     n        = if (is.null(course$kind)) nrow(course) else sum(course$kind != "stay")
   )

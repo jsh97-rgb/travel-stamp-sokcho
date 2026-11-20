@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # 사용하는 패키지만 설치 (빌드 시간 단축)
 RUN install2.r --error --skipinstalled \
-      shiny bslib leaflet ggplot2 base64enc ragg httr jsonlite systemfonts htmltools
+      shiny bslib leaflet ggplot2 base64enc ragg httr jsonlite systemfonts htmltools digest
 
 WORKDIR /app
 COPY . /app
