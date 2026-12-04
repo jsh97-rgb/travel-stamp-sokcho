@@ -197,3 +197,7 @@ body:not(.logged-out) .navbar-nav a[data-value="start"] { display: none !importa
 .cp-title { font-size:1.05rem; font-weight:700; margin:.2rem 0 .5rem; }
 .cp-tag { font-size:.8rem; color:var(--mute); }
 .cp-foot { min-height:1.8rem; }
+.cp-card { padding: 0; overflow: hidden; }
+.cp-img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.cp-card.locked .cp-img { filter: grayscale(1); opacity: .5; }
+.cp-body { padding: .75rem 1rem .85rem; }

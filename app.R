@@ -36,6 +36,12 @@ source("R/auth.R", encoding = "UTF-8")
 source("R/region.R", encoding = "UTF-8")
 source("R/coupon.R", encoding = "UTF-8")
 
+# 로그인 설정 -------------------------------------------------------------------
+# 기본은 '끔': 로그인 없이 손님으로 바로 사용합니다 (방문 기록은 이 화면을 닫으면 사라져요).
+# 다시 로그인 방식으로 바꾸려면 Render 환경 변수 PNP_LOGIN 을 on 으로 바꾸고 저장하세요.
+LOGIN_ON <- tolower(Sys.getenv("PNP_LOGIN", "off")) %in% c("on", "1", "true", "yes")
+GUEST_USER <- list(id = "guest", login_id = "guest", name = "손님", guest = TRUE)
+
 # 키: kakao.env 파일(내 컴퓨터) 또는 환경 변수(Render)에서 읽음. 키가 없어도 앱은 동작해요.
 if (file.exists("kakao.env")) readRenviron("kakao.env")
 
@@ -382,7 +388,7 @@ server <- function(input, output, session) {
                        label = NULL, oops = NULL, fest_live = list(), fest_err = NULL,
                        stays = stays_csv, stay_found = empty_found(), stay_i = NULL,
                        pin = PIN_DEFAULT,
-                       user = NULL, dex_visits = empty_table("pnp_visits"), dex_photos = empty_table("pnp_photos"),
+                       user = if (LOGIN_ON) NULL else GUEST_USER, dex_visits = empty_table("pnp_visits"), dex_photos = empty_table("pnp_photos"),
                        dex_sel = NULL, vsaved = FALSE)
 
   # 기본 장소 + 검색·축제로 추가한 장소 (이 접속 안에서만 유지)
@@ -399,12 +405,16 @@ server <- function(input, output, session) {
   fp_state <- reactiveVal(NULL)
   fp_err <- reactiveVal(NULL)
 
+  is_guest <- function() isTRUE(rv$user$guest)   # 손님은 DB를 쓰지 않고 화면에만 기록
+
   reload_visits <- function() {
+    if (is_guest()) return()
     r <- db_select("pnp_visits", list(user_id = rv$user$id))
     rv$dex_visits <- if (isTRUE(r$ok)) r$data else empty_table("pnp_visits")
     if (!isTRUE(r$ok)) showNotification(r$message, type = "warning", duration = 6)
   }
   reload_photos <- function() {
+    if (is_guest()) return()
     r <- db_select("pnp_photos", list(user_id = rv$user$id))
     rv$dex_photos <- if (isTRUE(r$ok)) r$data else empty_table("pnp_photos")
     if (!isTRUE(r$ok)) showNotification(r$message, type = "warning", duration = 6)
@@ -440,7 +450,7 @@ server <- function(input, output, session) {
 
   output$topbar <- renderUI({
     u <- rv$user
-    if (is.null(u)) return(NULL)
+    if (is.null(u) || is_guest()) return(NULL)
     div(class = "topbar", span(class = "tb-brand", "PnP"),
         span(class = "tb-user", paste0(u$name, "님")),
         actionLink("logout", "로그아웃", class = "small text-danger"))
@@ -549,8 +559,16 @@ server <- function(input, output, session) {
       coupon_card(i, st)
     })
     tagList(
-      if (is.null(rv$user)) p(class = "sub", "로그인하면 다녀온 지역에 따라 쿠폰이 열려요."),
+      if (LOGIN_ON && is.null(rv$user)) p(class = "sub", "로그인하면 다녀온 지역에 따라 쿠폰이 열려요."),
       cards)
+  })
+
+  # 로그인 끔 모드: 시작 화면 없이 바로 코스 화면으로 (손님으로 사용)
+  observe({
+    if (!LOGIN_ON) {
+      session$sendCustomMessage("auth_state", list(on = TRUE))
+      nav_select("main_nav", "plan")
+    }
   })
 
   lapply(seq_len(nrow(COUPONS)), function(i) {
@@ -1406,9 +1424,13 @@ server <- function(input, output, session) {
     rows <- data.frame(id = replicate(length(codes), new_id()), user_id = rv$user$id, sigungu = codes,
                        source = "stamp", trip = trip, place = "", created_at = now_text(),
                        stringsAsFactors = FALSE)
-    r <- db_insert("pnp_visits", rows)
-    if (!isTRUE(r$ok)) { showNotification(r$message, type = "warning"); return(0) }
-    reload_visits()
+    if (is_guest()) {
+      rv$dex_visits <- rbind(rv$dex_visits, rows)
+    } else {
+      r <- db_insert("pnp_visits", rows)
+      if (!isTRUE(r$ok)) { showNotification(r$message, type = "warning"); return(0) }
+      reload_visits()
+    }
     length(codes)
   }
 
@@ -1464,6 +1486,14 @@ server <- function(input, output, session) {
   observeEvent(input$dex_toggle, {
     req(rv$user, rv$dex_sel)
     code <- rv$dex_sel
+    if (is_guest()) {                                   # 손님: 화면에만 표시
+      mem <- rv$dex_visits
+      is_manual <- mem$sigungu == code & mem$source == "manual"
+      rv$dex_visits <- if (any(is_manual)) mem[!is_manual, , drop = FALSE] else
+        rbind(mem, data.frame(id = new_id(), user_id = "guest", sigungu = code, source = "manual",
+                              trip = "", place = "", created_at = now_text(), stringsAsFactors = FALSE))
+      return()
+    }
     if (any(rv$dex_visits$sigungu == code & rv$dex_visits$source == "manual")) {
       db_delete("pnp_visits", list(user_id = rv$user$id, sigungu = code, source = "manual"))
     } else {
@@ -1481,6 +1511,7 @@ server <- function(input, output, session) {
   })
 
   observeEvent(input$dex_photo_go, {
+    if (is_guest()) { showNotification("사진 올리기는 로그인 후에 쓸 수 있어요.", type = "warning"); return() }
     if (is.null(rv$user)) return()
     f <- input$dex_files; code <- input$dex_region
     if (is.null(f)) { showNotification("사진을 먼저 골라 주세요.", type = "warning"); return() }
