@@ -186,3 +186,14 @@ body:not(.logged-out) .navbar-nav a[data-value="start"] { display: none !importa
 .ph { position: relative; }
 .ph-del { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; border: 0;
   background: rgba(0,0,0,.55); color: #fff; line-height: 1; font-size: 16px; }
+
+/* 쿠폰 (시제품) */
+.cp-notice { background:#fff4e6; color:#8a4b08; border-radius:.6rem; padding:.5rem .75rem; font-size:.85rem; margin:.25rem 0 .5rem; }
+.cp-card { background:#fff; border:1px solid #e9ecef; border-radius:.9rem; padding:.85rem 1rem; margin-bottom:.6rem; }
+.cp-card.locked { background:#f8f9fa; }
+.cp-card.used { opacity:.6; }
+.cp-head { display:flex; justify-content:space-between; align-items:center; font-size:.8rem; color:var(--mute); }
+.cp-shop { font-weight:600; }
+.cp-title { font-size:1.05rem; font-weight:700; margin:.2rem 0 .5rem; }
+.cp-tag { font-size:.8rem; color:var(--mute); }
+.cp-foot { min-height:1.8rem; }

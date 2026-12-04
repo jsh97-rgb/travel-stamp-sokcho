@@ -34,6 +34,7 @@ source("R/access.R", encoding = "UTF-8")
 source("R/db.R", encoding = "UTF-8")
 source("R/auth.R", encoding = "UTF-8")
 source("R/region.R", encoding = "UTF-8")
+source("R/coupon.R", encoding = "UTF-8")
 
 # 키: kakao.env 파일(내 컴퓨터) 또는 환경 변수(Render)에서 읽음. 키가 없어도 앱은 동작해요.
 if (file.exists("kakao.env")) readRenviron("kakao.env")
@@ -216,7 +217,6 @@ ui <- page_navbar(
             actionLink("open_signup", "회원가입"), span("·"),
             actionLink("open_find_id", "아이디 찾기"), span("·"),
             actionLink("open_find_pw", "비밀번호 찾기")),
-        div(class = "auth-or", "간편 로그인"),
         uiOutput("social_ui")),
       if (!db_on()) p(class = "store-note",
                       "⚠ 저장소(Supabase)가 연결되지 않아 계정과 기록이 임시로만 저장돼요. 배포 전에 연결하세요.")
@@ -338,6 +338,17 @@ ui <- page_navbar(
       div(class = "chips seg", radioButtons("fest_scope", NULL, inline = TRUE, selected = "here",
                                             choices = c("속초" = "here", "근처까지" = "near", "전국" = "all"))),
       uiOutput("fest_ui")
+    )
+  ),
+
+  # 쿠폰 (시제품) -----------------------------------------------------------
+  nav_panel(
+    title = tagList(span(class = "ico", "🎟"), span("쿠폰")), value = "coupon",
+    div(class = "wrap",
+      h2(class = "hero", "지역 쿠폰"),
+      div(class = "cp-notice", "⚠ 시제품 예시 화면이에요. 실제로 발급되거나 사용되지 않아요."),
+      p(class = "sub", "다녀온 지역의 쿠폰이 열려요. 도감에서 지역을 채워 보세요."),
+      uiOutput("coupon_ui")
     )
   ),
 
@@ -516,11 +527,38 @@ server <- function(input, output, session) {
   })
 
   # 간편 로그인 버튼 (키가 없는 곳은 '준비 중'으로 표시)
+  # 설정된 간편 로그인만 보여줌 (준비 중인 곳은 숨김)
   output$social_ui <- renderUI({
-    div(class = "social-row", lapply(names(PROVIDERS), function(p) {
-      if (social_on(p)) tags$a(href = social_url(p), class = paste("btn social", p), paste0(PROVIDERS[[p]], "로 시작"))
-      else tags$span(class = paste("btn social", p, "disabled"), paste0(PROVIDERS[[p]], " (준비 중)"))
-    }))
+    on <- Filter(social_on, names(PROVIDERS))
+    if (!length(on)) return(NULL)
+    tagList(
+      div(class = "auth-or", "간편 로그인"),
+      div(class = "social-row", lapply(on, function(p) {
+        tags$a(href = social_url(p), class = paste("btn social", p), paste0(PROVIDERS[[p]], "로 시작"))
+      })))
+  })
+
+  # 쿠폰 (시제품) ------------------------------------------------------------
+  coupon_used <- reactiveVal(integer(0))
+
+  output$coupon_ui <- renderUI({
+    visited <- if (is.null(rv$user)) character(0) else dex_codes()
+    used <- coupon_used()
+    cards <- lapply(seq_len(nrow(COUPONS)), function(i) {
+      st <- if (is.null(rv$user)) "locked" else coupon_status(i, visited, used)
+      coupon_card(i, st)
+    })
+    tagList(
+      if (is.null(rv$user)) p(class = "sub", "로그인하면 다녀온 지역에 따라 쿠폰이 열려요."),
+      cards)
+  })
+
+  lapply(seq_len(nrow(COUPONS)), function(i) {
+    observeEvent(input[[paste0("cp_use_", i)]], {
+      coupon_used(unique(c(coupon_used(), i)))
+      showNotification(paste0("[예시] ", COUPONS$shop[i], " 쿠폰을 사용 처리했어요. 실제 사용은 되지 않아요."),
+                       type = "message", duration = 6)
+    }, ignoreInit = TRUE)
   })
 
   # 간편 로그인에서 돌아온 주소 처리 (?code=...&state=카카오-...)
