@@ -201,3 +201,6 @@ body:not(.logged-out) .navbar-nav a[data-value="start"] { display: none !importa
 .cp-img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .cp-card.locked .cp-img { filter: grayscale(1); opacity: .5; }
 .cp-body { padding: .75rem 1rem .85rem; }
+
+/* 여행 리스트 (가고 싶은 곳) */
+.wish-row { display: flex; justify-content: space-between; align-items: center; padding: .35rem .5rem; border-bottom: 1px solid #e9ecef; }

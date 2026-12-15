@@ -35,6 +35,7 @@ source("R/db.R", encoding = "UTF-8")
 source("R/auth.R", encoding = "UTF-8")
 source("R/region.R", encoding = "UTF-8")
 source("R/coupon.R", encoding = "UTF-8")
+source("R/nearby.R", encoding = "UTF-8")
 
 # 로그인 설정 -------------------------------------------------------------------
 # 기본은 '끔': 로그인 없이 손님으로 바로 사용합니다 (방문 기록은 이 화면을 닫으면 사라져요).
@@ -46,6 +47,7 @@ GUEST_USER <- list(id = "guest", login_id = "guest", name = "손님", guest = TR
 if (file.exists("kakao.env")) readRenviron("kakao.env")
 
 places <- load_places("data/places.csv")
+places <- tryCatch(geo_refine(places), error = function(e) places)   # 카카오 검색으로 좌표 보정 (키 있을 때)
 festivals_csv <- load_festivals("data/festivals.csv")
 stays_csv <- load_stays("data/stays.csv")
 access_df <- load_access("data/access.csv")
@@ -240,6 +242,9 @@ ui <- page_navbar(
       conditionalPanel("input.span == 'multi'",
                        numericInput("days", "여행 일수", value = 2, min = 1, step = 1),
                        selectInput("stay", "🛏 숙소", choices = stay_choices(stays_csv), selected = "auto")),
+      uiOutput("wish_ui"),
+      selectInput("wish_add", NULL, selected = "",
+                  choices = c(stats::setNames("", "가고 싶은 곳 추가..."), stats::setNames(places$id, places$name))),
       actionButton("go", "🎲 코스 뽑기", class = "btn-primary btn-lg w-100 mb-2"),
       p(class = "sub mb-3", "누를 때마다 새 코스가 나와요."),
       if (nrow(access_df) > 0) tags$details(
@@ -757,6 +762,29 @@ server <- function(input, output, session) {
   output$pin_text <- renderUI(span(class = "sub", paste0("📍 ", pin_label(rv$pin), " · 지도를 눌러 변경")))
 
   # 코스 뽑기 --------------------------------------------------------------------
+  # 여행 리스트: 가고 싶은 곳(pins)은 코스에 꼭 들어가요
+  output$wish_ui <- renderUI({
+    ids <- rv$pins
+    if (length(ids) == 0) return(p(class = "sub mb-2", "📌 가고 싶은 곳을 고르면 코스에 꼭 들어가요."))
+    rows <- pl()[pl()$id %in% ids, , drop = FALSE]
+    div(class = "wish mb-2",
+        h5(class = "sec mt-0", sprintf("📌 가고 싶은 곳 %d곳 (코스에 꼭 들어가요)", nrow(rows))),
+        lapply(seq_len(nrow(rows)), function(i) {
+          div(class = "wish-row", span(rows$name[i]),
+              tags$button(type = "button", class = "btn btn-sm btn-outline-secondary",
+                          onclick = sprintf("Shiny.setInputValue('wish_rm', '%s', {priority: 'event'})", rows$id[i]),
+                          "✕"))
+        }))
+  })
+  observeEvent(input$wish_add, {
+    if (!nzchar(input$wish_add)) return()
+    rv$pins <- union(rv$pins, input$wish_add)
+    updateSelectInput(session, "wish_add", selected = "")
+  })
+  observeEvent(input$wish_rm, {
+    rv$pins <- setdiff(rv$pins, input$wish_rm)
+  })
+
   make_course <- function(ids, must) {
     if (identical(input$start, "pin")) {
       start <- rv$pin
@@ -802,7 +830,10 @@ server <- function(input, output, session) {
       }
     }
 
-    co <- build_trip(pl(), ids, intersect(must, ids), start, budget - access,
+    ext <- tryCatch(nearby_pool(ids, pl()), error = function(e) NULL)   # 고른 곳 근처 맛집·카페
+    base_pl <- if (is.null(ext)) pl() else rbind(pl(), ext)
+    ids_all <- if (is.null(ext)) ids else c(ids, ext$id)
+    co <- build_trip(base_pl, ids_all, intersect(must, ids), start, budget - access,
                      n_days, max_hours, 0, rain, CFG, jitter = JITTER, stay = stay, move = move)
     if (is.null(co)) {
       showNotification("조건에 맞는 코스가 없어요. 시간·예산을 늘리거나 우천을 꺼 보세요.",

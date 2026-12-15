@@ -52,7 +52,7 @@ build_day <- function(pool, start, budget_left, max_hours,
     d_km <- haversine_m(pos[1], pos[2], remaining$lat, remaining$lon) / 1000 * cfg$detour
     travel_h <- leg_min_vec(d_km, leg_mode_vec(d_km, move, cfg), cfg) / 60      # 스케줄 계산과 같은 방식
     want <- ifelse(remaining$id %in% must_ids, 5, 3)
-    value <- want^2 / (remaining$cost + cfg$transit_fee + 3000 + d_km * 1000)
+    value <- want^2 / ((remaining$cost + cfg$transit_fee + 3000) * (1 + d_km)^1.5)   # 가까운 곳을 우선
     if (jitter > 0) value <- value * runif(length(value), 1 - jitter, 1 + jitter)   # 다시 뽑으면 달라지게
     ok <- (spent + remaining$cost + cfg$transit_fee <= budget_left) &
       (used + travel_h + remaining$hours <= max_hours)
