@@ -244,8 +244,10 @@ ui <- page_navbar(
                        numericInput("days", "여행 일수", value = 2, min = 1, step = 1),
                        selectInput("stay", "🛏 숙소", choices = stay_choices(stays_csv), selected = "auto")),
       uiOutput("wish_ui"),
-      div(class = "map-card", leafletOutput("wish_map", height = 260)),
-      p(class = "sub mb-2", "🗺 지도의 점을 누르면 가고 싶은 곳에 넣거나 뺄 수 있어요. 파란 점이 선택된 곳이에요."),
+      div(class = "wish-search mb-2",
+          textInput("wish_q", NULL, placeholder = "🔎 가고 싶은 곳 검색 (예: 닭강정, 대관람차)"),
+          actionButton("wish_go", "검색", class = "btn-outline-primary w-100")),
+      uiOutput("wish_results"),
       selectInput("wish_add", NULL, selected = "",
                   choices = c(stats::setNames("", "가고 싶은 곳 추가..."), stats::setNames(places$id, places$name))),
       actionButton("go", "🎲 코스 뽑기", class = "btn-primary btn-lg w-100 mb-2"),
@@ -788,28 +790,58 @@ server <- function(input, output, session) {
     rv$pins <- setdiff(rv$pins, input$wish_rm)
   })
 
-  # 지도에서 고르기: 점을 누르면 가고 싶은 곳에 넣거나 빼요 (파란 점 = 선택됨)
-  wish_pts <- reactive({
+  # 가고 싶은 곳 검색: 우리 목록(이름·분류·태그)에서 찾고, 카카오로도 찾아요
+  wish_local <- reactiveVal(NULL)          # 우리 목록에서 찾은 곳 (data.frame)
+  wish_found <- reactiveVal(empty_found()) # 카카오로 찾은 곳
+  observeEvent(input$wish_go, {
+    q <- tolower(trimws(input$wish_q))
+    if (!nzchar(q)) return()
     p <- pl()
-    p <- p[!is.na(p$lat) & !is.na(p$lon), , drop = FALSE]
-    p$fill <- ifelse(p$id %in% rv$pins, "#1f6feb", "#9aa3ad")
-    p
+    hit <- grepl(q, tolower(p$name), fixed = TRUE) |
+      grepl(q, tolower(p$category), fixed = TRUE) |
+      grepl(q, tolower(ifelse(is.na(p$tags), "", p$tags)), fixed = TRUE)
+    wish_local(utils::head(p[hit, , drop = FALSE], 8))
+    wish_found(empty_found())
+    if (kakao_search_on()) {
+      res <- kakao_search(trimws(input$wish_q))
+      if (!isTRUE(res$ok)) showNotification(res$message, type = "warning", duration = 8)
+      else wish_found(res$places)
+    }
   })
-  output$wish_map <- renderLeaflet({
-    leaflet() %>% addTiles() %>% setView(lng = 128.56, lat = 38.2, zoom = 11)
+  output$wish_results <- renderUI({
+    loc <- wish_local()
+    kk <- wish_found()
+    if (is.null(loc) && nrow(kk) == 0) return(NULL)
+    local_rows <- if (!is.null(loc) && nrow(loc) > 0) lapply(seq_len(nrow(loc)), function(i) {
+      div(class = "pick-row",
+          div(tags$b(loc$name[i]), tags$br(), tags$small(class = "text-muted", loc$category[i])),
+          tags$button(type = "button", class = "btn btn-outline-primary btn-sm flex-shrink-0",
+                      onclick = send_js("wish_local", id = loc$id[i]), "📌 넣기"))
+    })
+    kakao_rows <- if (nrow(kk) > 0) lapply(seq_len(nrow(kk)), function(i) {
+      div(class = "pick-row",
+          div(tags$b(kk$name[i]), tags$br(), tags$small(class = "text-muted", kk$address[i])),
+          tags$button(type = "button", class = "btn btn-outline-primary btn-sm flex-shrink-0",
+                      onclick = send_js("wish_kakao", id = kk$id[i]), "📌 넣기"))
+    })
+    div(class = "mb-2",
+        if (length(local_rows)) tagList(tags$small(class = "sub", "우리 목록"), local_rows),
+        if (length(kakao_rows)) tagList(tags$small(class = "sub", "카카오 검색"), kakao_rows),
+        if (is.null(loc) || nrow(loc) == 0) if (nrow(kk) == 0) p(class = "sub", "검색 결과가 없어요."))
   })
-  observe({
-    p <- wish_pts()
-    leafletProxy("wish_map") %>% clearMarkers() %>%
-      addCircleMarkers(data = p, lng = ~lon, lat = ~lat, layerId = ~id, label = ~name,
-                       radius = 9, weight = 2, color = "white",
-                       fillColor = ~fill, fillOpacity = 0.9)
+  observeEvent(input$wish_local, {
+    id <- as.character(input$wish_local$id)
+    if (!id %in% pl()$id) return()
+    rv$pins <- union(rv$pins, id)
+    showNotification("📌 가고 싶은 곳에 넣었어요. 코스를 다시 뽑으세요.", type = "message")
   })
-  observeEvent(input$wish_map_marker_click, {
-    id <- input$wish_map_marker_click$id
-    if (is.null(id) || !nzchar(id)) return()
-    if (id %in% rv$pins) rv$pins <- setdiff(rv$pins, id)
-    else rv$pins <- union(rv$pins, id)
+  observeEvent(input$wish_kakao, {
+    f <- wish_found()
+    row <- f[f$id == as.character(input$wish_kakao$id), , drop = FALSE]
+    if (nrow(row) != 1) return()
+    if (!add_extra(as_course_place(row, cost = 0, hours = 1))) return()
+    rv$pins <- union(rv$pins, row$id)
+    showNotification(sprintf("📌 '%s' 추가. 코스를 다시 뽑으세요.", row$name), type = "message")
   })
 
   make_course <- function(ids, must) {
