@@ -2,6 +2,13 @@
 # REST 키(KAKAO_REST_KEY)가 없으면 아무것도 하지 않고 원래 값을 씁니다.
 
 GEO_CACHE <- "data/places_geo.csv"          # 보정한 좌표를 저장 (다시 검색하지 않으려고)
+# 프랜차이즈 (근처 추천에서는 거의 안 고르게: 태그 '프랜차이즈'가 붙으면 점수를 크게 낮춰요)
+FRANCHISE_RE <- paste(c("스타벅스", "이디야", "메가커피", "메가MGC", "메가엠지씨", "빽다방", "컴포즈",
+                        "투썸", "할리스", "파리바게뜨", "뚜레쥬르", "맥도날드", "버거킹", "롯데리아",
+                        "KFC", "맘스터치", "노랑통닭", "교촌", "BBQ", "bhc", "굽네", "서브웨이", "던킨",
+                        "공차", "파파존스", "도미노피자", "피자헛", "본죽", "김밥천국", "이삭토스트",
+                        "설빙", "배스킨라빈스", "쉐이크쉑", "빕스", "아웃백", "VIPS", "신전떡볶이",
+                        "엽기떡볶이", "놀부", "계절밥상"), collapse = "|")
 NEARBY <- new.env(parent = emptyenv())      # 근처 맛집·카페 결과 (앱을 켜 두는 동안 기억)
 
 in_sokcho <- function(lat, lon) lat >= 38.0 & lat <= 38.45 & lon >= 128.3 & lon <= 128.8
@@ -73,7 +80,9 @@ nearby_eats <- function(lat, lon) {
     out[[length(out) + 1]] <- data.frame(
       id = paste0("n", p$id), name = p$name, category = if (cafe) "카페" else "먹거리",
       lat = p$lat, lon = p$lon, cost = if (cafe) 8000 else 12000, hours = if (cafe) 0.7 else 1,
-      rain_ok = TRUE, tags = "근처", note = "근처 추천 (카카오 검색)", stringsAsFactors = FALSE)
+      rain_ok = TRUE,
+      tags = ifelse(grepl(FRANCHISE_RE, p$name, ignore.case = TRUE), "근처|프랜차이즈", "근처"),
+      note = "근처 추천 (카카오 검색)", stringsAsFactors = FALSE)
   }
   res <- if (length(out)) do.call(rbind, out) else NULL
   assign(key, res, envir = NEARBY)

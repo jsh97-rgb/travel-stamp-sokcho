@@ -57,6 +57,8 @@ build_day <- function(pool, start, budget_left, max_hours,
     value <- want^2 / ((remaining$cost + cfg$transit_fee + 3000) * (1 + d_km)^1.5)   # 가까운 곳을 우선
     near <- grepl("근처", remaining$tags, fixed = TRUE)     # 근처 맛집·카페 (tags에 '근처')
     value <- value * ifelse(near, 0.7, 1)                   # 관광지보다 조금 낮게
+    fr <- grepl("프랜차이즈", remaining$tags, fixed = TRUE)  # 프랜차이즈는 거의 안 고르게
+    value <- value * ifelse(fr, 0.2, 1)
     if (jitter > 0) value <- value * runif(length(value), 1 - jitter, 1 + jitter)   # 다시 뽑으면 달라지게
     ok <- (spent + remaining$cost + cfg$transit_fee <= budget_left) &
       (used + travel_h + remaining$hours <= max_hours) &
