@@ -47,17 +47,23 @@ build_day <- function(pool, start, budget_left, max_hours,
   pos <- start
   spent <- 0
   used <- 0
+  n_att <- 0      # 고른 관광지 수
+  n_near <- 0     # 근처 맛집·카페 수 (관광지 수보다 많아지지 않게)
   repeat {
     if (nrow(remaining) == 0) break
     d_km <- haversine_m(pos[1], pos[2], remaining$lat, remaining$lon) / 1000 * cfg$detour
     travel_h <- leg_min_vec(d_km, leg_mode_vec(d_km, move, cfg), cfg) / 60      # 스케줄 계산과 같은 방식
     want <- ifelse(remaining$id %in% must_ids, 5, 3)
     value <- want^2 / ((remaining$cost + cfg$transit_fee + 3000) * (1 + d_km)^1.5)   # 가까운 곳을 우선
+    near <- grepl("근처", remaining$tags, fixed = TRUE)     # 근처 맛집·카페 (tags에 '근처')
+    value <- value * ifelse(near, 0.7, 1)                   # 관광지보다 조금 낮게
     if (jitter > 0) value <- value * runif(length(value), 1 - jitter, 1 + jitter)   # 다시 뽑으면 달라지게
     ok <- (spent + remaining$cost + cfg$transit_fee <= budget_left) &
-      (used + travel_h + remaining$hours <= max_hours)
+      (used + travel_h + remaining$hours <= max_hours) &
+      (!near | n_near < n_att)                              # 관광지 다음에, 관광지 수만큼만
     if (!any(ok)) break
     i <- which(ok)[which.max(value[ok])]
+    if (near[i]) n_near <- n_near + 1 else n_att <- n_att + 1
     chosen <- rbind(chosen, remaining[i, ])
     spent <- spent + remaining$cost[i] + cfg$transit_fee
     used <- used + travel_h[i] + remaining$hours[i] + cfg$buffer_h

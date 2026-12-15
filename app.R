@@ -243,6 +243,8 @@ ui <- page_navbar(
                        numericInput("days", "여행 일수", value = 2, min = 1, step = 1),
                        selectInput("stay", "🛏 숙소", choices = stay_choices(stays_csv), selected = "auto")),
       uiOutput("wish_ui"),
+      div(class = "map-card", leafletOutput("wish_map", height = 260)),
+      p(class = "sub mb-2", "🗺 지도의 점을 누르면 가고 싶은 곳에 넣거나 뺄 수 있어요. 파란 점이 선택된 곳이에요."),
       selectInput("wish_add", NULL, selected = "",
                   choices = c(stats::setNames("", "가고 싶은 곳 추가..."), stats::setNames(places$id, places$name))),
       actionButton("go", "🎲 코스 뽑기", class = "btn-primary btn-lg w-100 mb-2"),
@@ -783,6 +785,30 @@ server <- function(input, output, session) {
   })
   observeEvent(input$wish_rm, {
     rv$pins <- setdiff(rv$pins, input$wish_rm)
+  })
+
+  # 지도에서 고르기: 점을 누르면 가고 싶은 곳에 넣거나 빼요 (파란 점 = 선택됨)
+  wish_pts <- reactive({
+    p <- pl()
+    p <- p[!is.na(p$lat) & !is.na(p$lon), , drop = FALSE]
+    p$fill <- ifelse(p$id %in% rv$pins, "#1f6feb", "#9aa3ad")
+    p
+  })
+  output$wish_map <- renderLeaflet({
+    leaflet() %>% addTiles() %>% setView(lng = 128.56, lat = 38.2, zoom = 11)
+  })
+  observe({
+    p <- wish_pts()
+    leafletProxy("wish_map") %>% clearMarkers() %>%
+      addCircleMarkers(data = p, lng = ~lon, lat = ~lat, layerId = ~id, label = ~name,
+                       radius = 9, weight = 2, color = "white",
+                       fillColor = ~fill, fillOpacity = 0.9)
+  })
+  observeEvent(input$wish_map_marker_click, {
+    id <- input$wish_map_marker_click$id
+    if (is.null(id) || !nzchar(id)) return()
+    if (id %in% rv$pins) rv$pins <- setdiff(rv$pins, id)
+    else rv$pins <- union(rv$pins, id)
   })
 
   make_course <- function(ids, must) {

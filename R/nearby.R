@@ -34,7 +34,7 @@ geo_refine <- function(places) {
 }
 
 # 카카오 카테고리 검색 (FD6 음식점, CE7 카페) - 한 지점 둘레 radius(m) 안, 가까운 순
-kakao_category <- function(lat, lon, group, radius = 500, size = 4) {
+kakao_category <- function(lat, lon, group, radius = 500, size = 2) {
   key <- kakao_rest_key()
   if (!nzchar(key)) return(NULL)
   resp <- tryCatch(
