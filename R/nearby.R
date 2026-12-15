@@ -33,6 +33,17 @@ geo_refine <- function(places) {
   places
 }
 
+# 숙소도 같은 방식으로 좌표 보정 (이름 검색 결과를 쓰고, 캐시는 "stay-" 접두사로 따로 저장)
+refine_stays <- function(stays) {
+  if (is.null(stays) || nrow(stays) == 0) return(stays)
+  tmp <- data.frame(id = paste0("stay-", stays$id), name = stays$name,
+                    lat = stays$lat, lon = stays$lon, stringsAsFactors = FALSE)
+  tmp <- tryCatch(geo_refine(tmp), error = function(e) tmp)
+  stays$lat <- tmp$lat
+  stays$lon <- tmp$lon
+  stays
+}
+
 # 카카오 카테고리 검색 (FD6 음식점, CE7 카페) - 한 지점 둘레 radius(m) 안, 가까운 순
 kakao_category <- function(lat, lon, group, radius = 500, size = 2) {
   key <- kakao_rest_key()

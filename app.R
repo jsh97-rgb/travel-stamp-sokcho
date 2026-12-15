@@ -50,6 +50,7 @@ places <- load_places("data/places.csv")
 places <- tryCatch(geo_refine(places), error = function(e) places)   # 카카오 검색으로 좌표 보정 (키 있을 때)
 festivals_csv <- load_festivals("data/festivals.csv")
 stays_csv <- load_stays("data/stays.csv")
+stays_csv <- refine_stays(stays_csv)   # 숙소 좌표도 카카오 검색으로 보정 (키 있을 때)
 access_df <- load_access("data/access.csv")
 access_choices <- c("선택 안 함 (자가용·현지 출발)" = "none",
                     setNames(access_df$id, sprintf("%s → 속초", access_df$origin)))
